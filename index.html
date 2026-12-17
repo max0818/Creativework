@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Creativework — Хаб</title>
+  <link rel="stylesheet" href="/Hub/css/hub.css">
+</head>
+<body>
+  <header class="hub-header">
+    <div class="brand">
+      <span class="logo">🎨</span>
+      <div>
+        <h1>Creativework</h1>
+        <p class="subtitle">Набор инструментов для творческих задач</p>
+      </div>
+    </div>
+    <div class="hub-actions">
+      <button id="btn-cache-clear" class="btn btn-secondary"
+              title="Очистить временные файлы всех инструментов (корзина не затрагивается)">
+        🧹 Очистить кэш
+      </button>
+    </div>
+  </header>
+
+  <main id="tools-grid" class="tools-grid"></main>
+
+  <footer class="hub-footer">
+    <span id="status-line">Загрузка…</span>
+  </footer>
+
+  <script type="module" src="/Hub/js/main.js"></script>
+</body>
+</html>
