@@ -205,3 +205,84 @@ a { color: var(--accent); text-decoration: none; }
 }
 .trash-meta { font-size: 12px; color: var(--text-dim); }
 .empty-state-inline { text-align: center; color: var(--text-dim); padding: 20px; }
+
+/* ─── toast ───────────────────────────────────── */
+
+.toast {
+  position: fixed;
+  bottom: 24px;
+  left: 50%;
+  transform: translateX(-50%) translateY(20px);
+  padding: 10px 18px;
+  background: var(--bg-panel);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  box-shadow: 0 4px 20px rgba(0,0,0,.35);
+  opacity: 0;
+  transition: all .25s;
+  pointer-events: none;
+  z-index: 2000;
+  font-size: 13px;
+}
+.toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+.toast.error { border-color: rgba(255,92,122,0.5); color: var(--danger); }
+
+/* ─── editor ──────────────────────────────────── */
+
+.editor-area { padding: 20px 28px; }
+.project-name-inline { color: var(--text-dim); font-size: 13px; margin-left: 12px; }
+.save-status { color: var(--text-dim); font-size: 12px; margin-right: 12px; }
+
+.editor-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(280px, 380px);
+  gap: 20px;
+  align-items: start;
+}
+.editor-panel {
+  background: var(--bg-panel);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 16px;
+  min-width: 0;
+}
+.editor-panel h3 {
+  margin: 0 0 12px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-dim);
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+}
+.editor-panel + .editor-panel { margin-top: 16px; }
+
+.editor-toolbar { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
+
+.asset-list { display: flex; flex-direction: column; gap: 6px; }
+.asset-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  background: rgba(255,255,255,0.03);
+  border: 1px solid var(--border);
+  border-radius: 7px;
+}
+.asset-item .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }
+.asset-item .size { color: var(--text-dim); font-size: 11px; font-variant-numeric: tabular-nums; }
+.asset-item button { padding: 4px 8px; font-size: 11px; }
+
+.preview-area {
+  background: #0a0c10;
+  border-radius: 8px;
+  min-height: 320px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+}
+.preview-area img {
+  max-width: 100%;
+  max-height: 70vh;
+  display: block;
+}

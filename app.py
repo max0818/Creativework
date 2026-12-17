@@ -5,6 +5,7 @@ import json
 import os
 import secrets
 import shutil
+import subprocess
 import threading
 import time
 import webbrowser
@@ -15,6 +16,8 @@ app = Flask(__name__, static_folder=None)
 app.config["MAX_CONTENT_LENGTH"] = config.MAX_CONTENT_LENGTH
 config.ensure_dirs()
 config.get_settings()
+
+API_VERSION = "0.3.0"
 
 
 # ───────── helpers ─────────
@@ -53,7 +56,6 @@ def tool_stats(slug: str):
     size = 0
     last = None
     last_key = ""
-
     if tdir.exists():
         for p in tdir.iterdir():
             if not p.is_dir():
@@ -75,7 +77,6 @@ def tool_stats(slug: str):
                     }
             except Exception:
                 pass
-
     trash_dir = config.TEMP_DIR / slug / "_trash"
     trash_count = 0
     trash_size = 0
@@ -84,7 +85,6 @@ def tool_stats(slug: str):
             if p.is_dir():
                 trash_count += 1
                 trash_size += dir_size(p)
-
     return {
         "projects": count,
         "size": size,
@@ -134,8 +134,41 @@ def _save_project(slug: str, data: dict):
     pdir.mkdir(parents=True, exist_ok=True)
     data["updated"] = _now_iso()
     _project_json(slug, pid).write_text(
-        json.dumps(data, indent=2, ensure_ascii=False),
-        encoding="utf-8",
+        json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8"
+    )
+
+
+def _safe_relpath(rel: str) -> Path:
+    full = (config.ROOT / rel).resolve()
+    allowed = [
+        config.PROJECTS_DIR.resolve(),
+        config.TEMP_DIR.resolve(),
+        config.ASSETS_DIR.resolve(),
+        config.DATA_DIR.resolve(),
+    ]
+    if not any(full == base or base in full.parents for base in allowed):
+        abort(403)
+    return full
+
+
+def _safe_filename(name: str) -> str:
+    name = Path(name).name
+    name = "".join(c for c in name if c.isalnum() or c in "._- ()")
+    return name or "file"
+
+
+def _load_assets_index():
+    if not config.ASSETS_FILE.exists():
+        return {"assets": []}
+    try:
+        return json.loads(config.ASSETS_FILE.read_text(encoding="utf-8"))
+    except Exception:
+        return {"assets": []}
+
+
+def _save_assets_index(data):
+    config.ASSETS_FILE.write_text(
+        json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8"
     )
 
 
@@ -198,7 +231,7 @@ def files_static(sub):
 
 @app.route("/api/health")
 def api_health():
-    return jsonify({"ok": True, "version": "0.2.0"})
+    return jsonify({"ok": True, "version": API_VERSION})
 
 
 @app.route("/api/hub/info")
@@ -208,7 +241,7 @@ def hub_info():
         slug = meta.get("slug") or meta.get("id")
         stats = tool_stats(slug)
         tools.append({**meta, **stats})
-    return jsonify({"tools": tools, "version": "0.2.0"})
+    return jsonify({"tools": tools, "version": API_VERSION})
 
 
 @app.route("/api/hub/cache/clear", methods=["POST"])
@@ -216,7 +249,6 @@ def hub_cache_clear():
     body = request.get_json(silent=True) or {}
     only_tool = body.get("tool")
     cleared = 0
-
     if config.TEMP_DIR.exists():
         targets = []
         if only_tool:
@@ -225,7 +257,6 @@ def hub_cache_clear():
                 targets.append(tdir)
         else:
             targets = [d for d in config.TEMP_DIR.iterdir() if d.is_dir()]
-
         for tdir in targets:
             for child in tdir.iterdir():
                 if child.name == "_trash":
@@ -235,7 +266,6 @@ def hub_cache_clear():
                 else:
                     child.unlink(missing_ok=True)
                 cleared += 1
-
     return jsonify({"cleared": cleared})
 
 
@@ -337,6 +367,171 @@ def api_projects_delete(slug, pid):
         target = trash_root / f"{pid}_{ts}_{secrets.token_hex(2)}"
     shutil.move(str(pdir), str(target))
     return jsonify({"ok": True, "trash_name": target.name})
+
+
+# ───────── API: project assets ─────────
+
+@app.route("/api/<slug>/projects/<pid>/upload", methods=["POST"])
+def api_project_upload(slug, pid):
+    if not _validate_slug(slug) or not _validate_pid(pid):
+        abort(404)
+    project = _load_project(slug, pid)
+    if not project:
+        abort(404)
+    file = request.files.get("file")
+    if not file:
+        abort(400)
+    assets_dir = _project_dir(slug, pid) / "assets"
+    assets_dir.mkdir(exist_ok=True)
+    aid = "a_" + secrets.token_hex(4)
+    orig_name = _safe_filename(file.filename or "file")
+    target_name = f"{aid}_{orig_name}"
+    target = assets_dir / target_name
+    file.save(target)
+    asset = {
+        "id": aid,
+        "name": orig_name,
+        "type": file.mimetype or "application/octet-stream",
+        "path": f"Projects/{slug}/{pid}/assets/{target_name}",
+        "size": target.stat().st_size,
+    }
+    project.setdefault("assets", []).append(asset)
+    _save_project(slug, project)
+    return jsonify({"asset": asset})
+
+
+@app.route("/api/<slug>/projects/<pid>/assets/<aid>", methods=["DELETE"])
+def api_project_asset_delete(slug, pid, aid):
+    if not _validate_slug(slug) or not _validate_pid(pid):
+        abort(404)
+    project = _load_project(slug, pid)
+    if not project:
+        abort(404)
+    found = next((a for a in project.get("assets", []) if a.get("id") == aid), None)
+    if not found:
+        abort(404)
+    if found.get("path"):
+        try:
+            (config.ROOT / found["path"]).unlink(missing_ok=True)
+        except Exception:
+            pass
+    project["assets"] = [a for a in project.get("assets", []) if a.get("id") != aid]
+    _save_project(slug, project)
+    return jsonify({"ok": True})
+
+
+@app.route("/api/<slug>/projects/<pid>/thumbnail", methods=["POST"])
+def api_project_thumbnail(slug, pid):
+    if not _validate_slug(slug) or not _validate_pid(pid):
+        abort(404)
+    project = _load_project(slug, pid)
+    if not project:
+        abort(404)
+    file = request.files.get("file")
+    if not file:
+        abort(400)
+    target = _project_dir(slug, pid) / "thumbnail.png"
+    file.save(target)
+    return jsonify({"ok": True})
+
+
+# ───────── API: shared assets ─────────
+
+@app.route("/api/assets", methods=["GET"])
+def api_assets_list():
+    return jsonify(_load_assets_index())
+
+
+@app.route("/api/assets", methods=["POST"])
+def api_assets_upload():
+    file = request.files.get("file")
+    if not file:
+        abort(400)
+    aid = "s_" + secrets.token_hex(4)
+    orig_name = _safe_filename(file.filename or "file")
+    target_name = f"{aid}_{orig_name}"
+    target = config.ASSETS_DIR / target_name
+    config.ASSETS_DIR.mkdir(parents=True, exist_ok=True)
+    file.save(target)
+    asset = {
+        "id": aid,
+        "name": orig_name,
+        "type": file.mimetype or "application/octet-stream",
+        "path": f"Data/assets/{target_name}",
+        "size": target.stat().st_size,
+    }
+    data = _load_assets_index()
+    data.setdefault("assets", []).append(asset)
+    _save_assets_index(data)
+    return jsonify({"asset": asset})
+
+
+@app.route("/api/assets/<aid>", methods=["DELETE"])
+def api_assets_delete(aid):
+    data = _load_assets_index()
+    found = next((a for a in data.get("assets", []) if a.get("id") == aid), None)
+    if not found:
+        abort(404)
+    if found.get("path"):
+        try:
+            (config.ROOT / found["path"]).unlink(missing_ok=True)
+        except Exception:
+            pass
+    data["assets"] = [a for a in data.get("assets", []) if a.get("id") != aid]
+    _save_assets_index(data)
+    return jsonify({"ok": True})
+
+
+# ───────── API: ffmpeg ─────────
+
+@app.route("/api/ffmpeg", methods=["POST"])
+def api_ffmpeg():
+    body = request.get_json(silent=True) or {}
+    op = body.get("op")
+    params = dict(body.get("params") or {})
+    if op not in config.FFMPEG_OPS:
+        return jsonify({"ok": False, "error": f"Неизвестная операция: {op}"}), 400
+    if not config.FFMPEG_PATH.exists():
+        return jsonify({"ok": False, "error": f"ffmpeg не найден: {config.FFMPEG_PATH}"}), 500
+
+    # нормализация путей: single input/output и список inputs
+    for key in ("input", "output"):
+        if key in params and isinstance(params[key], str):
+            try:
+                params[key] = str(_safe_relpath(params[key]))
+            except Exception:
+                return jsonify({"ok": False, "error": f"Путь вне разрешённой зоны: {params[key]}"}), 403
+    if isinstance(params.get("inputs"), list):
+        new_inputs = []
+        for p in params["inputs"]:
+            try:
+                new_inputs.append(str(_safe_relpath(p)))
+            except Exception:
+                return jsonify({"ok": False, "error": f"Путь вне разрешённой зоны: {p}"}), 403
+        params["inputs"] = new_inputs
+
+    try:
+        args = config.FFMPEG_OPS[op](params)
+    except Exception as e:
+        return jsonify({"ok": False, "error": f"Ошибка построения аргументов: {e}"}), 400
+
+    timeout = config.get_settings().get("ffmpeg_timeout", 600)
+    cmd = [str(config.FFMPEG_PATH), "-y"] + args
+    try:
+        result = subprocess.run(cmd, capture_output=True, timeout=timeout)
+    except subprocess.TimeoutExpired:
+        return jsonify({"ok": False, "error": f"ffmpeg не завершился за {timeout}с"}), 500
+    except Exception as e:
+        return jsonify({"ok": False, "error": str(e)}), 500
+
+    stderr = result.stderr.decode("utf-8", errors="replace")[-3000:]
+    ok = result.returncode == 0
+    return jsonify({
+        "ok": ok,
+        "returncode": result.returncode,
+        "stderr": stderr,
+        "output": body.get("params", {}).get("output"),
+    })
 
 
 # ───────── API: trash ─────────
