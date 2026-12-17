@@ -4,6 +4,10 @@ import json
 import shutil
 
 import config
+import os
+import threading
+import time
+import webbrowser
 
 app = Flask(__name__, static_folder=None)
 app.config["MAX_CONTENT_LENGTH"] = config.MAX_CONTENT_LENGTH
@@ -188,5 +192,27 @@ def hub_cache_clear():
     return jsonify({"cleared": cleared})
 
 
+def _open_browser(url: str, delay: float = 0.8):
+    def _run():
+        time.sleep(delay)
+        try:
+            webbrowser.open(url)
+        except Exception as e:
+            print(f"[browser] не удалось открыть: {e}")
+    threading.Thread(target=_run, daemon=True).start()
+
+
 if __name__ == "__main__":
-    app.run(host="127.0.0.1", port=5000, debug=True)
+    HOST = "127.0.0.1"
+    PORT = 5000
+    URL = f"http://{HOST}:{PORT}/"
+    DEBUG = True
+
+    # В debug-режиме Werkzeug запускает два процесса:
+    #   - родитель (reloader) — у него нет переменной WERKZEUG_RUN_MAIN
+    #   - рабочий — у него WERKZEUG_RUN_MAIN == "true"
+    # Браузер открываем только из рабочего (или из единственного, если reloader выключен).
+    if (not DEBUG) or os.environ.get("WERKZEUG_RUN_MAIN") == "true":
+        _open_browser(URL)
+
+    app.run(host=HOST, port=PORT, debug=DEBUG)
