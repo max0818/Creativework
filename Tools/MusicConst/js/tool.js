@@ -1,7 +1,10 @@
 export default {
-  id: "picture",
-  slug: "PictureConst",
-  name: "PictureConst",
-  icon: "🖼️",
-  description: "Редактор изображений — слои, кисти, фильтры, экспорт",
+  id: "music",
+  slug: "MusicConst",
+  name: "MusicConst",
+  icon: "🎵",
+  description: "DAW — дорожки, таймлайн, микширование, экспорт",
+  createProject() {
+    return { bpm: 120, tracks: [] };
+  },
 };

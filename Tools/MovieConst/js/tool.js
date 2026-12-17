@@ -1,7 +1,10 @@
 export default {
-  id: "picture",
-  slug: "PictureConst",
-  name: "PictureConst",
-  icon: "🖼️",
-  description: "Редактор изображений — слои, кисти, фильтры, экспорт",
+  id: "movie",
+  slug: "MovieConst",
+  name: "MovieConst",
+  icon: "🎬",
+  description: "Видеоредактор — таймлайн, нарезка, склейка, транскод",
+  createProject() {
+    return { timeline: [], tracks: [] };
+  },
 };

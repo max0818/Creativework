@@ -1,7 +1,10 @@
 export default {
-  id: "picture",
-  slug: "PictureConst",
-  name: "PictureConst",
-  icon: "🖼️",
-  description: "Редактор изображений — слои, кисти, фильтры, экспорт",
+  id: "effects",
+  slug: "EffectsConst",
+  name: "EffectsConst",
+  icon: "✨",
+  description: "Композитор эффектов — слои, анимация, переходы",
+  createProject() {
+    return { composition: { width: 1920, height: 1080, fps: 30 }, layers: [] };
+  },
 };
