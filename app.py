@@ -632,3 +632,32 @@ if __name__ == "__main__":
         _open_browser(URL)
 
     app.run(host=HOST, port=PORT, debug=DEBUG)
+
+# ───────── API: project layers ─────────
+
+@app.route("/api/<slug>/projects/<pid>/layers/<lid>", methods=["POST"])
+def api_layer_upload(slug, pid, lid):
+    if not _validate_slug(slug) or not _validate_pid(pid) or not _validate_pid(lid):
+        abort(404)
+    if not _load_project(slug, pid):
+        abort(404)
+    file = request.files.get("file")
+    if not file:
+        abort(400)
+    layers_dir = _project_dir(slug, pid) / "layers"
+    layers_dir.mkdir(exist_ok=True)
+    target = layers_dir / f"{lid}.png"
+    file.save(target)
+    return jsonify({
+        "ok": True,
+        "path": f"Projects/{slug}/{pid}/layers/{lid}.png",
+    })
+
+
+@app.route("/api/<slug>/projects/<pid>/layers/<lid>", methods=["DELETE"])
+def api_layer_delete(slug, pid, lid):
+    if not _validate_slug(slug) or not _validate_pid(pid) or not _validate_pid(lid):
+        abort(404)
+    target = _project_dir(slug, pid) / "layers" / f"{lid}.png"
+    target.unlink(missing_ok=True)
+    return jsonify({"ok": True})

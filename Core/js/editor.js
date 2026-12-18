@@ -42,13 +42,6 @@ export async function mountEditor(tool, root, pid) {
     statusEl.textContent = text || "";
   }
 
-  function scheduleSave() {
-    dirty = true;
-    setStatus("Не сохранено");
-    clearTimeout(autoSaveTimer);
-    autoSaveTimer = setTimeout(() => doSave(true), 1500);
-  }
-
   async function doSave(silent = false) {
     if (saving) return;
     saving = true;
@@ -118,7 +111,7 @@ export async function mountEditor(tool, root, pid) {
 
   const ctx = {
     project,
-    save: () => doSave(false),
+    save: (silent = false) => doSave(silent),
     markDirty: scheduleSave,
     uploadAsset,
     deleteAsset,
@@ -130,12 +123,19 @@ export async function mountEditor(tool, root, pid) {
     tool,
   };
 
-  saveBtn.onclick = () => doSave(false);
+  function scheduleSave() {
+    dirty = true;
+    setStatus("Не сохранено");
+    clearTimeout(autoSaveTimer);
+    autoSaveTimer = setTimeout(() => ctx.save(true), 1500);
+  }
+
+  saveBtn.onclick = () => ctx.save(false);
 
   const onKey = (e) => {
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
       e.preventDefault();
-      doSave(false);
+      ctx.save(false);
     }
   };
   document.addEventListener("keydown", onKey);
