@@ -45,9 +45,27 @@ export class PictureEditor {
     // Перехват save: сначала сохраняем слои на сервер, потом state через Core
     const origSave = coreCtx.save;
     coreCtx.save = async (silent = false) => {
-      await this.saveLayers();
+      let layerError = null;
+      try {
+        await this.saveLayers();
+      } catch (e) {
+        layerError = e;
+        console.error("[PictureEditor] saveLayers failed:", e);
+      }
+      try {
+        await this.saveThumbnail();
+      } catch (e) {
+        console.error("[PictureEditor] saveThumbnail failed:", e);
+      }
       this.project.state = this.state;
-      return origSave(silent);
+      const result = origSave(silent);
+      if (layerError) {
+        this.coreCtx.toast(
+          `Слои не сохранены: ${String(layerError.message).slice(0, 120)}`,
+          "error", 4000
+        );
+      }
+      return result;
     };
     this._origSave = origSave;
   }
@@ -95,20 +113,46 @@ export class PictureEditor {
   }
 
   async saveLayers() {
+    const errors = [];
     for (const [lid, canvas] of this.layerCanvases) {
       const blob = await new Promise(r => canvas.toBlob(r, "image/png"));
       if (!blob) continue;
       const fd = new FormData();
       fd.append("file", blob, `${lid}.png`);
       try {
-        await fetch(
+        const resp = await fetch(
           `/api/${this.tool.slug}/projects/${this.project.id}/layers/${lid}`,
           { method: "POST", body: fd }
         );
+        if (!resp.ok) {
+          const txt = await resp.text().catch(() => "");
+          errors.push(`${lid}: HTTP ${resp.status} ${txt.slice(0, 120)}`);
+        }
       } catch (e) {
-        console.error("save layer failed", lid, e);
+        errors.push(`${lid}: ${e.message}`);
       }
     }
+    if (errors.length) {
+      throw new Error("Слои не сохранены: " + errors.join("; "));
+    }
+  }
+
+  async saveThumbnail() {
+    if (!this.displayCanvas) return;
+    const size = 320;
+    const dc = this.displayCanvas;
+    const ratio = dc.width / dc.height;
+    let w, h;
+    if (ratio >= 1) { w = size; h = Math.max(1, Math.round(size / ratio)); }
+    else { h = size; w = Math.max(1, Math.round(size * ratio)); }
+
+    const thumb = document.createElement("canvas");
+    thumb.width = w;
+    thumb.height = h;
+    thumb.getContext("2d").drawImage(dc, 0, 0, w, h);
+    const blob = await new Promise(r => thumb.toBlob(r, "image/png"));
+    if (!blob) throw new Error("toBlob вернул null");
+    await this.coreCtx.setThumbnail(blob);
   }
 
   buildUI() {
