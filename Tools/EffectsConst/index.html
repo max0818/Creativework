@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>EffectsConst — Creativework</title>
+  <script>
+    (function () {
+      try {
+        var v = localStorage.getItem("cw-theme");
+        var pref = window.matchMedia("(prefers-color-scheme: dark)").matches
+          ? "dark"
+          : "light";
+        var mode = v === "dark" || v === "light" ? v : pref;
+        document.documentElement.setAttribute("data-theme", mode);
+      } catch (e) {}
+    })();
+  </script>
+  <link rel="stylesheet" href="/Core/css/variables.css">
+  <link rel="stylesheet" href="/Core/css/base.css">
+  <link rel="stylesheet" href="/Core/css/layout.css">
+  <link rel="stylesheet" href="/Core/css/components.css">
+</head>
+<body>
+  <div id="app"></div>
+  <script type="module">
+    import { initStubPage } from "/Core/js/stub.js";
+    initStubPage("EffectsConst");
+  </script>
+</body>
+</html>
