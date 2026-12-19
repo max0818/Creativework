@@ -2,15 +2,29 @@ import logging
 
 from flask import Flask, abort, jsonify, request, send_from_directory
 
+from Core.py import projects as projects_mod
 from Core.py import settings as settings_mod
 from Core.py import static as static_mod
 from Core.py.log import setup_logger
 from Core.py.paths import ROOT, ensure_dirs
 
 APP_VERSION = "0.1.0"
-VALID_TOOLS = {"PictureConst", "MusicConst", "EffectsConst", "MovieConst"}
+VALID_TOOLS = projects_mod.VALID_TOOLS
 
 logger = logging.getLogger(__name__)
+
+
+def _json_error(code, message, status=400, details=None):
+    payload = {"error": code, "message": message}
+    if details is not None:
+        payload["details"] = details
+    return jsonify(payload), status
+
+
+def _check_tool(tool):
+    if tool not in VALID_TOOLS:
+        return _json_error("unknown_tool", f"Unknown tool: {tool}", 404)
+    return None
 
 
 def create_app():
@@ -20,9 +34,23 @@ def create_app():
 
     app = Flask(__name__, static_folder=None)
 
+    # ---- Pages ----
+
     @app.route("/")
     def index():
         return send_from_directory(str(ROOT), "index.html")
+
+    @app.route("/<tool>/")
+    def tool_page(tool):
+        if tool not in VALID_TOOLS:
+            abort(404)
+        tool_dir = ROOT / "Tools" / tool
+        index_file = tool_dir / "index.html"
+        if not index_file.is_file():
+            abort(404)
+        return send_from_directory(str(tool_dir), "index.html")
+
+    # ---- Health & settings ----
 
     @app.route("/api/health")
     def api_health():
@@ -36,25 +64,156 @@ def create_app():
     def api_settings_patch():
         patch = request.get_json(silent=True)
         if not isinstance(patch, dict):
-            return (
-                jsonify({"error": "invalid_body", "message": "Expected JSON object"}),
-                400,
-            )
+            return _json_error("invalid_body", "Expected JSON object", 400)
         try:
             updated = settings_mod.merge(patch)
         except Exception as e:
-            return jsonify({"error": "settings_error", "message": str(e)}), 400
+            return _json_error("settings_error", str(e), 400)
         return jsonify(updated)
 
-    @app.route("/<tool>/")
-    def tool_page(tool):
-        if tool not in VALID_TOOLS:
-            abort(404)
-        tool_dir = ROOT / "Tools" / tool
-        index_file = tool_dir / "index.html"
-        if not index_file.is_file():
-            abort(404)
-        return send_from_directory(str(tool_dir), "index.html")
+    # ---- Projects: list / create ----
+
+    @app.route("/api/projects/<tool>", methods=["GET"])
+    def api_projects_list(tool):
+        err = _check_tool(tool)
+        if err:
+            return err
+        items = projects_mod.list_projects(tool)
+        return jsonify(items)
+
+    @app.route("/api/projects/<tool>", methods=["POST"])
+    def api_projects_create(tool):
+        err = _check_tool(tool)
+        if err:
+            return err
+        body = request.get_json(silent=True) or {}
+        if not isinstance(body, dict):
+            return _json_error("invalid_body", "Expected JSON object", 400)
+        try:
+            data = projects_mod.create_project(tool, body.get("name"))
+        except Exception as e:
+            logger.exception("create_project failed")
+            return _json_error("create_failed", str(e), 500)
+        return jsonify(data), 201
+
+    # ---- Trash (must come before /<project_id> routes) ----
+
+    @app.route("/api/projects/<tool>/trash", methods=["GET"])
+    def api_trash_list(tool):
+        err = _check_tool(tool)
+        if err:
+            return err
+        return jsonify(projects_mod.list_trash(tool))
+
+    @app.route("/api/projects/<tool>/trash/empty", methods=["POST"])
+    def api_trash_empty(tool):
+        err = _check_tool(tool)
+        if err:
+            return err
+        result = projects_mod.empty_trash(tool)
+        return jsonify(result)
+
+    @app.route("/api/trash/summary")
+    def api_trash_summary():
+        return jsonify(projects_mod.trash_summary())
+
+    # ---- Project: get / update / delete ----
+
+    @app.route("/api/projects/<tool>/<project_id>", methods=["GET"])
+    def api_project_get(tool, project_id):
+        err = _check_tool(tool)
+        if err:
+            return err
+        data, in_trash = projects_mod.get_project_with_trash_flag(tool, project_id)
+        if data is None:
+            return _json_error("not_found", "Project not found", 404)
+        if in_trash:
+            return _json_error(
+                "in_trash", "Project is in trash", 410, details={"id": project_id}
+            )
+        return jsonify(data)
+
+    @app.route("/api/projects/<tool>/<project_id>", methods=["PUT"])
+    def api_project_update(tool, project_id):
+        err = _check_tool(tool)
+        if err:
+            return err
+        body = request.get_json(silent=True)
+        if not isinstance(body, dict):
+            return _json_error("invalid_body", "Expected JSON object", 400)
+        try:
+            updated = projects_mod.update_project(tool, project_id, body)
+        except FileNotFoundError:
+            return _json_error("not_found", "Project not found", 404)
+        except ValueError as e:
+            return _json_error("invalid_body", str(e), 400)
+        except Exception as e:
+            logger.exception("update_project failed")
+            return _json_error("update_failed", str(e), 500)
+        return jsonify(updated)
+
+    @app.route("/api/projects/<tool>/<project_id>", methods=["DELETE"])
+    def api_project_delete(tool, project_id):
+        err = _check_tool(tool)
+        if err:
+            return err
+        try:
+            entry = projects_mod.delete_project(tool, project_id)
+        except FileNotFoundError:
+            return _json_error("not_found", "Project not found", 404)
+        return jsonify(entry)
+
+    # ---- Project actions: restore / permanent / rename / duplicate ----
+
+    @app.route("/api/projects/<tool>/<project_id>/restore", methods=["POST"])
+    def api_project_restore(tool, project_id):
+        err = _check_tool(tool)
+        if err:
+            return err
+        ok = projects_mod.restore_project(tool, project_id)
+        if not ok:
+            return _json_error("not_in_trash", "Project not in trash", 404)
+        return jsonify({"ok": True})
+
+    @app.route("/api/projects/<tool>/<project_id>/permanent", methods=["DELETE"])
+    def api_project_delete_permanent(tool, project_id):
+        err = _check_tool(tool)
+        if err:
+            return err
+        ok = projects_mod.delete_permanently(tool, project_id)
+        if not ok:
+            return _json_error("not_found", "Project not found", 404)
+        return jsonify({"ok": True})
+
+    @app.route("/api/projects/<tool>/<project_id>/rename", methods=["POST"])
+    def api_project_rename(tool, project_id):
+        err = _check_tool(tool)
+        if err:
+            return err
+        body = request.get_json(silent=True) or {}
+        if not isinstance(body, dict) or "name" not in body:
+            return _json_error("invalid_body", "Field 'name' is required", 400)
+        try:
+            updated = projects_mod.rename_project(tool, project_id, body["name"])
+        except FileNotFoundError:
+            return _json_error("not_found", "Project not found", 404)
+        return jsonify(updated)
+
+    @app.route("/api/projects/<tool>/<project_id>/duplicate", methods=["POST"])
+    def api_project_duplicate(tool, project_id):
+        err = _check_tool(tool)
+        if err:
+            return err
+        try:
+            created = projects_mod.duplicate_project(tool, project_id)
+        except FileNotFoundError:
+            return _json_error("not_found", "Project not found", 404)
+        except Exception as e:
+            logger.exception("duplicate_project failed")
+            return _json_error("duplicate_failed", str(e), 500)
+        return jsonify(created), 201
+
+    # ---- Static catch-all ----
 
     @app.route("/<path:subpath>")
     def catch_all(subpath):
