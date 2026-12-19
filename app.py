@@ -14,11 +14,40 @@ import time
 from Core.py import ffmpeg as ffmpeg_mod
 from Core.py import temp as temp_mod
 
+import json
+from flask import Response, stream_with_context
+from Core.py import jobs as jobs_mod
+from Core.py import render as render_mod
+
 APP_VERSION = "0.1.0"
 VALID_TOOLS = projects_mod.VALID_TOOLS
 
 logger = logging.getLogger(__name__)
 
+
+def _test_picture_renderer(job):
+    """Временный рендерер: генерит 3-секундный цветной тестовый ролик 640x360.
+    Заменяется реальным рендерером PictureConst на этапе 3."""
+    from Core.py import render as render_mod
+    out_dir = temp_mod.renders_dir(job.tool, job.project_id, job.id)
+    out_file = out_dir / "result.mp4"
+
+    job.stage = "encode"
+    job.message = "Тестовый рендер"
+
+    args = [
+        "-y",
+        "-f", "lavfi",
+        "-i", "testsrc=size=640x360:rate=25:duration=3",
+        "-c:v", "libx264",
+        "-pix_fmt", "yuv420p",
+        str(out_file),
+    ]
+    render_mod.run_ffmpeg_with_progress(job, args, total_duration_us=3_000_000)
+    return out_file
+
+
+render_mod.register_renderer("PictureConst", _test_picture_renderer)
 
 def _json_error(code, message, status=400, details=None):
     payload = {"error": code, "message": message}
@@ -32,6 +61,19 @@ def _check_tool(tool):
         return _json_error("unknown_tool", f"Unknown tool: {tool}", 404)
     return None
 
+def _sanitize_export_filename(name: str) -> str:
+    import re
+    name = (name or "").strip() or "export"
+    # Запрещаем разделители и управляющие символы
+    name = name.replace("/", "_").replace("\\", "_")
+    name = re.sub(r'[\x00-\x1f<>:"|?*]', "_", name)
+    if len(name) > 200:
+        stem, dot, ext = name.rpartition(".")
+        if dot:
+            name = stem[: 200 - len(ext) - 1] + "." + ext
+        else:
+            name = name[:200]
+    return name or "export"
 
 def create_app():
     ensure_dirs()
@@ -296,6 +338,213 @@ def create_app():
         except FileNotFoundError:
             return _json_error("not_found", "Project not found", 404)
         return jsonify(updated)
+
+    # ---- Render ----
+
+    @app.route("/api/render/<tool>/<project_id>", methods=["POST"])
+    def api_render_start(tool, project_id):
+        err = _check_tool(tool)
+        if err:
+            return err
+        if not projects_mod.get_project(tool, project_id):
+            return _json_error("not_found", "Project not found", 404)
+        if not ffmpeg_mod.is_ok():
+            return _json_error("ffmpeg_missing", "ffmpeg is not available", 503)
+        if not render_mod.has_renderer(tool):
+            return _json_error("not_implemented", f"Renderer for {tool} is not implemented yet", 501)
+
+        active = jobs_mod.get_active_for_project(tool, project_id)
+        if active is not None:
+            return _json_error("already_running", "Project already rendering",
+                               409, details={"jobId": active.id})
+
+        max_parallel = int(settings_mod.load().get("renderMaxParallel", 2) or 2)
+        if jobs_mod.count_running() >= max_parallel:
+            return _json_error("too_many_parallel",
+                               f"Too many parallel renders (limit {max_parallel})",
+                               429)
+
+        job = jobs_mod.create_job(tool, project_id)
+        renderer = render_mod.get_renderer(tool)
+        render_mod.start_job(job, renderer)
+        return jsonify({"jobId": job.id}), 202
+
+    @app.route("/api/render/<tool>/<project_id>/events")
+    def api_render_events(tool, project_id):
+        err = _check_tool(tool)
+        if err:
+            return err
+        job_id = request.args.get("jobId")
+        if not job_id:
+            return _json_error("missing_job", "jobId required", 400)
+        job = jobs_mod.get_job(job_id)
+        if not job or job.tool != tool or job.project_id != project_id:
+            return _json_error("not_found", "Job not found", 404)
+
+        def gen():
+            q = job.subscribe()
+            try:
+                # Initial state
+                init = {
+                    "type": "state",
+                    "status": job.status,
+                    "percent": job.percent,
+                    "stage": job.stage,
+                    "message": job.message,
+                }
+                yield f"data: {json.dumps(init, ensure_ascii=False)}\n\n"
+
+                if job.status in ("done", "error", "cancelled"):
+                    # Immediately emit terminal event
+                    if job.status == "done":
+                        yield f"data: {json.dumps({
+                            'type': 'done',
+                            'percent': 100.0,
+                            'result': {
+                                'name': job.result_name,
+                                'url': f'/api/render/{job.tool}/{job.project_id}/result?jobId={job.id}',
+                            },
+                        }, ensure_ascii=False)}\n\n"
+                    elif job.status == "error":
+                        yield f"data: {json.dumps({'type':'error','message':job.error or 'error'}, ensure_ascii=False)}\n\n"
+                    elif job.status == "cancelled":
+                        yield f"data: {json.dumps({'type':'cancelled'}, ensure_ascii=False)}\n\n"
+                    return
+
+                while True:
+                    try:
+                        ev = q.get(timeout=15)
+                    except Exception:
+                        # heartbeat
+                        yield ": ping\n\n"
+                        continue
+                    yield f"data: {json.dumps(ev, ensure_ascii=False)}\n\n"
+                    if ev.get("type") in ("done", "error", "cancelled"):
+                        break
+            finally:
+                job.unsubscribe(q)
+
+        return Response(
+            stream_with_context(gen()),
+            mimetype="text/event-stream",
+            headers={
+                "Cache-Control": "no-cache",
+                "X-Accel-Buffering": "no",
+            },
+        )
+
+    @app.route("/api/render/<tool>/<project_id>/cancel", methods=["POST"])
+    def api_render_cancel(tool, project_id):
+        err = _check_tool(tool)
+        if err:
+            return err
+        body = request.get_json(silent=True) or {}
+        job_id = body.get("jobId") if isinstance(body, dict) else None
+        if not job_id:
+            return _json_error("missing_job", "jobId required", 400)
+        ok = jobs_mod.cancel_job(job_id)
+        return jsonify({"ok": ok})
+
+    @app.route("/api/render/<tool>/<project_id>/status")
+    def api_render_status(tool, project_id):
+        err = _check_tool(tool)
+        if err:
+            return err
+        job_id = request.args.get("jobId")
+        if job_id:
+            job = jobs_mod.get_job(job_id)
+            if not job or job.tool != tool or job.project_id != project_id:
+                return _json_error("not_found", "Job not found", 404)
+            return jsonify(job.to_dict())
+        active = jobs_mod.get_active_for_project(tool, project_id)
+        return jsonify({"active": active.to_dict() if active else None})
+
+    @app.route("/api/render/<tool>/<project_id>/result")
+    def api_render_result(tool, project_id):
+        err = _check_tool(tool)
+        if err:
+            return err
+        job_id = request.args.get("jobId")
+        if not job_id:
+            return _json_error("missing_job", "jobId required", 400)
+        job = jobs_mod.get_job(job_id)
+        if not job or job.tool != tool or job.project_id != project_id:
+            return _json_error("not_found", "Job not found", 404)
+        if job.status != "done" or not job.result_path:
+            return _json_error("not_ready", "Result not ready", 409)
+        fpath = Path(job.result_path)
+        if not fpath.is_file():
+            return _json_error("not_found", "Result file missing", 404)
+
+        download = request.args.get("download") == "1"
+        filename = request.args.get("filename") or job.result_name or fpath.name
+
+        if download:
+            from flask import send_file
+            return send_file(
+                str(fpath),
+                as_attachment=True,
+                download_name=filename,
+            )
+        return send_from_directory(str(fpath.parent), fpath.name)
+
+    # ---- Export (prepare file for browser download) ----
+
+    @app.route("/api/export/<tool>/<project_id>", methods=["POST"])
+    def api_export(tool, project_id):
+        err = _check_tool(tool)
+        if err:
+            return err
+        body = request.get_json(silent=True) or {}
+        if not isinstance(body, dict):
+            return _json_error("invalid_body", "Expected JSON object", 400)
+        job_id = body.get("jobId")
+        if not job_id:
+            return _json_error("missing_job", "jobId required", 400)
+        job = jobs_mod.get_job(job_id)
+        if not job or job.tool != tool or job.project_id != project_id:
+            return _json_error("not_found", "Job not found", 404)
+        if job.status != "done" or not job.result_path:
+            return _json_error("not_ready", "Result not ready", 409)
+
+        filename = body.get("filename") or job.result_name or "export"
+        filename = _sanitize_export_filename(filename)
+
+        # В будущем — перекодирование через ffmpeg с параметрами format/codec/quality.
+        # Сейчас — просто отдаём result как есть (с подменой имени).
+        fpath = Path(job.result_path)
+        if not fpath.is_file():
+            return _json_error("not_found", "Result file missing", 404)
+
+        # Готовим копию с нужным именем в Temp/<tool>/export/<jobId>/
+        export_dir = temp_mod._tool_dir(tool) / "export" / job_id
+        export_dir.mkdir(parents=True, exist_ok=True)
+        export_path = export_dir / filename
+        if export_path.resolve() != fpath.resolve():
+            import shutil
+            shutil.copyfile(fpath, export_path)
+
+        return jsonify({
+            "url": f"/api/export/{tool}/{project_id}/download?jobId={job_id}&name={filename}",
+            "filename": filename,
+            "sizeBytes": export_path.stat().st_size,
+        })
+
+    @app.route("/api/export/<tool>/<project_id>/download")
+    def api_export_download(tool, project_id):
+        err = _check_tool(tool)
+        if err:
+            return err
+        job_id = request.args.get("jobId")
+        name = request.args.get("name")
+        if not job_id or not name:
+            return _json_error("invalid_request", "jobId and name required", 400)
+        safe_name = _sanitize_export_filename(name)
+        export_path = temp_mod._tool_dir(tool) / "export" / job_id / safe_name
+        if not export_path.is_file():
+            return _json_error("not_found", "Export not found", 404)
+        from flask import send_file
+        return send_file(str(export_path), as_attachment=True, download_name=safe_name)
 
     # ---- Editor page (stub for stage 2) ----
 

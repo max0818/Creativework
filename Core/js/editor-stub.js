@@ -94,6 +94,20 @@ export async function initEditorPage() {
   }));
   actions.appendChild(el("button", {
     type: "button",
+    class: "btn btn-primary",
+    text: "Рендер",
+    onClick: async () => {
+      await store.save({ force: true }).catch(() => {});
+      const { openRenderModal } = await import("./render-modal.js");
+      openRenderModal({
+        toolDir: store.toolDir,
+        projectId: store.projectId,
+        projectName: store.state.name,
+      });
+    },
+  }));
+  actions.appendChild(el("button", {
+    type: "button",
     class: "btn",
     text: "Сохранить",
     onClick: async () => {
