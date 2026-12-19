@@ -366,6 +366,12 @@ def create_app():
 
         job = jobs_mod.create_job(tool, project_id)
         renderer = render_mod.get_renderer(tool)
+        if renderer is None:
+            return _json_error(
+                "not_implemented",
+                f"Renderer for {tool} is not registered",
+                501,
+            )
         render_mod.start_job(job, renderer)
         return jsonify({"jobId": job.id}), 202
 
@@ -395,20 +401,21 @@ def create_app():
                 yield f"data: {json.dumps(init, ensure_ascii=False)}\n\n"
 
                 if job.status in ("done", "error", "cancelled"):
-                    # Immediately emit terminal event
                     if job.status == "done":
-                        yield f"data: {json.dumps({
-                            'type': 'done',
-                            'percent': 100.0,
-                            'result': {
-                                'name': job.result_name,
-                                'url': f'/api/render/{job.tool}/{job.project_id}/result?jobId={job.id}',
+                        term = {
+                            "type": "done",
+                            "percent": 100.0,
+                            "result": {
+                                "name": job.result_name,
+                                "url": "/api/render/%s/%s/result?jobId=%s"
+                                % (job.tool, job.project_id, job.id),
                             },
-                        }, ensure_ascii=False)}\n\n"
+                        }
                     elif job.status == "error":
-                        yield f"data: {json.dumps({'type':'error','message':job.error or 'error'}, ensure_ascii=False)}\n\n"
-                    elif job.status == "cancelled":
-                        yield f"data: {json.dumps({'type':'cancelled'}, ensure_ascii=False)}\n\n"
+                        term = {"type": "error", "message": job.error or "error"}
+                    else:
+                        term = {"type": "cancelled"}
+                    yield "data: " + json.dumps(term, ensure_ascii=False) + "\n\n"
                     return
 
                 while True:

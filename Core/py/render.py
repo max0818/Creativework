@@ -22,6 +22,10 @@ def has_renderer(tool: str) -> bool:
     return tool in _RENDERERS
 
 
+def get_renderer(tool: str):
+    return _RENDERERS.get(tool)
+
+
 def _parse_progress_line(line: str):
     """Parse ffmpeg -progress pipe:1 output line.
     Returns dict or None."""
