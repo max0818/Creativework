@@ -1,7 +1,9 @@
-import { api } from "./utils.js";
+import { api } from "./api.js";
 import { initTheme, getTheme, setTheme } from "./theme.js";
 import { renderSidebar } from "./sidebar.js";
 import { renderBreadcrumbs } from "./breadcrumbs.js";
+import { installHotkeys, registerHotkey, openHotkeysModal } from "./hotkeys.js";
+import { openModal } from "./modal.js";
 
 export function initShell({ activeId = null, breadcrumbs = [] } = {}) {
   const root = document.getElementById("app");
@@ -10,14 +12,11 @@ export function initShell({ activeId = null, breadcrumbs = [] } = {}) {
     return { content: null };
   }
 
-  // 1. Apply cached theme immediately (no async wait)
   initTheme();
 
-  // 2. Build layout synchronously
   root.innerHTML = "";
 
   const sidebar = renderSidebar({ activeId });
-
   const main = document.createElement("div");
   main.className = "main";
 
@@ -40,7 +39,26 @@ export function initShell({ activeId = null, breadcrumbs = [] } = {}) {
     renderBreadcrumbs(crumbs, breadcrumbs);
   }
 
-  // 3. Sync theme with backend settings in background
+  // Hotkeys
+  installHotkeys();
+  registerHotkey("ctrl+shift+?", () => openHotkeysModal(), {
+    description: "Показать горячие клавиши",
+  });
+
+  // Settings event (stub for now)
+  window.addEventListener("cw:open-settings", () => {
+    openModal({
+      title: "Настройки",
+      content: "Настройки появятся на следующем этапе.",
+      size: "sm",
+      actions: [{ label: "Закрыть", kind: "primary" }],
+    });
+  });
+
+  // Hotkeys button event
+  window.addEventListener("cw:open-hotkeys", () => openHotkeysModal());
+
+  // Sync theme with backend
   api("/api/settings")
     .then((settings) => {
       if (settings && settings.theme && settings.theme !== getTheme()) {
@@ -48,13 +66,6 @@ export function initShell({ activeId = null, breadcrumbs = [] } = {}) {
       }
     })
     .catch(() => {});
-
-  // 4. Settings event (stub for now)
-  window.addEventListener("cw:open-settings", () => {
-    // Placeholder; will be replaced with real modal in stage 2
-    // eslint-disable-next-line no-alert
-    alert("Настройки появятся на этапе 2");
-  });
 
   return { content };
 }

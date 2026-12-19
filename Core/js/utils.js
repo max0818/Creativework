@@ -43,24 +43,3 @@ export function formatDate(iso) {
     d.getHours()
   )}:${pad(d.getMinutes())}`;
 }
-
-export async function api(path, opts = {}) {
-  const res = await fetch(path, {
-    headers: { "Content-Type": "application/json", ...(opts.headers || {}) },
-    ...opts,
-  });
-  let data = null;
-  try {
-    data = await res.json();
-  } catch (_) {
-    /* ignore */
-  }
-  if (!res.ok) {
-    const msg = (data && data.message) || `HTTP ${res.status}`;
-    const err = new Error(msg);
-    err.status = res.status;
-    err.data = data;
-    throw err;
-  }
-  return data;
-}

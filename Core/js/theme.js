@@ -1,4 +1,4 @@
-import { api } from "./utils.js";
+import { api } from "./api.js";
 
 const LS_KEY = "cw-theme";
 const MODES = ["auto", "light", "dark"];
