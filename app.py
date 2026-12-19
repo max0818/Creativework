@@ -7,6 +7,7 @@ from Core.py import settings as settings_mod
 from Core.py import static as static_mod
 from Core.py.log import setup_logger
 from Core.py.paths import ROOT, ensure_dirs
+from Core.py import backups as backups_mod
 
 APP_VERSION = "0.1.0"
 VALID_TOOLS = projects_mod.VALID_TOOLS
@@ -212,6 +213,84 @@ def create_app():
             logger.exception("duplicate_project failed")
             return _json_error("duplicate_failed", str(e), 500)
         return jsonify(created), 201
+
+    # ---- Save alias (for sendBeacon) ----
+
+    @app.route("/api/projects/<tool>/<project_id>/save", methods=["POST"])
+    def api_project_save_beacon(tool, project_id):
+        err = _check_tool(tool)
+        if err:
+            return err
+        body = request.get_json(silent=True)
+        if not isinstance(body, dict):
+            return _json_error("invalid_body", "Expected JSON object", 400)
+        try:
+            updated = projects_mod.update_project(tool, project_id, body)
+        except FileNotFoundError:
+            return _json_error("not_found", "Project not found", 404)
+        except ValueError as e:
+            return _json_error("invalid_body", str(e), 400)
+        except Exception as e:
+            logger.exception("save_project failed")
+            return _json_error("save_failed", str(e), 500)
+        return jsonify(updated)
+
+    # ---- Backups ----
+
+    @app.route("/api/projects/<tool>/<project_id>/backups", methods=["GET"])
+    def api_backups_list(tool, project_id):
+        err = _check_tool(tool)
+        if err:
+            return err
+        if not projects_mod.get_project(tool, project_id):
+            return _json_error("not_found", "Project not found", 404)
+        return jsonify(backups_mod.list_backups(tool, project_id))
+
+    @app.route("/api/projects/<tool>/<project_id>/backups/empty", methods=["POST"])
+    def api_backups_empty(tool, project_id):
+        err = _check_tool(tool)
+        if err:
+            return err
+        n = backups_mod.empty_backups(tool, project_id)
+        return jsonify({"removed": n})
+
+    @app.route("/api/projects/<tool>/<project_id>/backups/<name>/restore", methods=["POST"])
+    def api_backup_restore(tool, project_id, name):
+        err = _check_tool(tool)
+        if err:
+            return err
+        try:
+            restored = projects_mod.restore_backup(tool, project_id, name)
+        except FileNotFoundError:
+            return _json_error("not_found", "Backup or project not found", 404)
+        except Exception as e:
+            logger.exception("restore_backup failed")
+            return _json_error("restore_failed", str(e), 500)
+        return jsonify(restored)
+
+    @app.route("/api/projects/<tool>/<project_id>/backups/<name>", methods=["DELETE"])
+    def api_backup_delete(tool, project_id, name):
+        err = _check_tool(tool)
+        if err:
+            return err
+        ok = backups_mod.delete_backup(tool, project_id, name)
+        if not ok:
+            return _json_error("not_found", "Backup not found", 404)
+        return jsonify({"ok": True})
+
+    @app.route("/api/projects/<tool>/<project_id>/backups-settings", methods=["PATCH"])
+    def api_backups_settings(tool, project_id):
+        err = _check_tool(tool)
+        if err:
+            return err
+        body = request.get_json(silent=True)
+        if not isinstance(body, dict):
+            return _json_error("invalid_body", "Expected JSON object", 400)
+        try:
+            updated = projects_mod.set_backups_settings(tool, project_id, body)
+        except FileNotFoundError:
+            return _json_error("not_found", "Project not found", 404)
+        return jsonify(updated)
 
     # ---- Editor page (stub for stage 2) ----
 

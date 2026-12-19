@@ -6,6 +6,7 @@ from pathlib import Path
 
 from . import storage
 from .paths import PROJECTS_DIR
+from . import backups as backups_mod
 
 logger = logging.getLogger(__name__)
 
@@ -66,6 +67,8 @@ def _ensure_project_layout(project_dir: Path):
 
 
 def _new_project_json(tool: str, project_id: str, name: str) -> dict:
+    from . import settings as settings_mod
+    s = settings_mod.load()
     now = _now_iso()
     return {
         "schemaVersion": SCHEMA_VERSION,
@@ -78,6 +81,10 @@ def _new_project_json(tool: str, project_id: str, name: str) -> dict:
         "settings": {},
         "assets": [],
         "extra": {},
+        "backupsSettings": {
+            "maxCount": int(s.get("backupsMaxCount", 10)),
+            "maxAgeDays": int(s.get("backupsMaxAgeDays", 7)),
+        },
     }
 
 
@@ -150,8 +157,13 @@ def get_project_with_trash_flag(tool: str, project_id: str):
     return data, project_id in trash_ids
 
 
+def _content_fingerprint(pj: dict) -> str:
+    import json
+    subset = {k: pj.get(k) for k in ("name", "entities", "settings", "assets", "extra")}
+    return json.dumps(subset, sort_keys=True, ensure_ascii=False)
+
+
 def update_project(tool: str, project_id: str, data: dict) -> dict:
-    """Update project.json fully (PUT). Keeps id/tool/createdAt immutable."""
     pdir = _project_dir(tool, project_id)
     if not pdir.is_dir():
         raise FileNotFoundError("project not found")
@@ -172,7 +184,20 @@ def update_project(tool: str, project_id: str, data: dict) -> dict:
     new["schemaVersion"] = SCHEMA_VERSION
     new["updatedAt"] = _now_iso()
 
+    changed = _content_fingerprint(current) != _content_fingerprint(new)
+
     storage.write_json_atomic(pdir / "project.json", new)
+
+    if changed:
+        bs = new.get("backupsSettings") or current.get("backupsSettings") or {}
+        max_count = int(bs.get("maxCount", 10))
+        max_age = int(bs.get("maxAgeDays", 7))
+        try:
+            backups_mod.create_backup(tool, project_id, new)
+            backups_mod.apply_limits(tool, project_id, max_count, max_age)
+        except Exception as e:
+            logger.warning("backup failed: %s", e)
+
     return new
 
 
@@ -302,3 +327,47 @@ def trash_summary() -> dict:
         total_count += len(entries)
         total_size += size
     return {"count": total_count, "sizeBytes": total_size, "perTool": per_tool}
+
+
+def restore_backup(tool: str, project_id: str, backup_name: str) -> dict:
+    pdir = _project_dir(tool, project_id)
+    if not pdir.is_dir():
+        raise FileNotFoundError("project not found")
+    current = get_project(tool, project_id)
+    if current is None:
+        raise FileNotFoundError("project.json missing")
+
+    backup_data = backups_mod.read_backup(tool, project_id, backup_name)
+    if not isinstance(backup_data, dict):
+        raise FileNotFoundError("backup not found")
+
+    restored = copy.deepcopy(backup_data)
+    restored["id"] = project_id
+    restored["tool"] = tool
+    restored["schemaVersion"] = SCHEMA_VERSION
+    restored["createdAt"] = current.get("createdAt") or restored.get("createdAt")
+    restored["updatedAt"] = _now_iso()
+    if "backupsSettings" not in restored and "backupsSettings" in current:
+        restored["backupsSettings"] = current["backupsSettings"]
+
+    storage.write_json_atomic(pdir / "project.json", restored)
+    logger.info("backup restored: %s/%s <- %s", tool, project_id, backup_name)
+    return restored
+
+
+def set_backups_settings(tool: str, project_id: str, patch: dict) -> dict:
+    pdir = _project_dir(tool, project_id)
+    if not pdir.is_dir():
+        raise FileNotFoundError("project not found")
+    current = get_project(tool, project_id)
+    if current is None:
+        raise FileNotFoundError("project.json missing")
+
+    bs = dict(current.get("backupsSettings") or {})
+    if "maxCount" in patch and isinstance(patch["maxCount"], int) and patch["maxCount"] >= 1:
+        bs["maxCount"] = patch["maxCount"]
+    if "maxAgeDays" in patch and isinstance(patch["maxAgeDays"], int) and patch["maxAgeDays"] >= 1:
+        bs["maxAgeDays"] = patch["maxAgeDays"]
+    current["backupsSettings"] = bs
+    storage.write_json_atomic(pdir / "project.json", current)
+    return current

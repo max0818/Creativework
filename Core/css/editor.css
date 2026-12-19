@@ -1,0 +1,119 @@
+/* Save indicator */
+.save-indicator {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--text-muted);
+  padding: 4px 8px;
+  border-radius: var(--radius-sm);
+  user-select: none;
+  transition: color 0.15s ease;
+}
+.save-indicator::before {
+  content: "";
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--text-muted);
+  transition: background 0.15s ease;
+}
+.save-indicator-saved::before { background: var(--success); }
+.save-indicator-saving::before { background: var(--accent); animation: pulse 1s infinite; }
+.save-indicator-dirty::before { background: var(--warning); }
+.save-indicator-error::before { background: var(--danger); }
+.save-indicator-error { color: var(--danger); }
+
+@keyframes pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.4; }
+}
+
+/* Editor stub */
+.editor-stub {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+.editor-stub-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+.editor-stub-title {
+  font-size: 20px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  margin-right: auto;
+}
+.editor-stub-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.editor-stub-form {
+  max-width: 480px;
+}
+
+/* Backups modal */
+.backups-settings-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  background: var(--bg-inset);
+  border-radius: var(--radius-sm);
+  margin-bottom: 16px;
+  font-size: 12.5px;
+}
+.backups-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.backups-input {
+  width: 70px;
+  padding: 4px 6px;
+  font-size: 12.5px;
+}
+.backups-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 400px;
+  overflow-y: auto;
+}
+.backups-empty {
+  padding: 32px;
+  text-align: center;
+  color: var(--text-muted);
+  font-size: 13px;
+}
+.backup-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg);
+}
+.backup-item-info { flex: 1; min-width: 0; }
+.backup-item-name {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.backup-item-meta {
+  font-size: 11.5px;
+  color: var(--text-muted);
+  margin-top: 2px;
+}
+.backup-item-actions { display: flex; gap: 6px; flex-shrink: 0; }

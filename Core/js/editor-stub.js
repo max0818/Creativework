@@ -1,7 +1,12 @@
-import { api } from "./api.js";
 import { el } from "./utils.js";
 import { initShell } from "./shell.js";
 import { TOOL_BY_DIR } from "./config.js";
+import { ProjectStore } from "./store.js";
+import { createAutosaver } from "./autosave.js";
+import { createSaveIndicator } from "./save-indicator.js";
+import { registerHotkey } from "./hotkeys.js";
+import { openBackupsModal } from "./backups.js";
+import { toastSuccess, toastError } from "./toast.js";
 
 export async function initEditorPage() {
   const parts = window.location.pathname.split("/").filter(Boolean);
@@ -14,16 +19,18 @@ export async function initEditorPage() {
     return;
   }
 
-  let project = null;
+  const store = new ProjectStore({ toolDir: tool.dir, projectId });
+
   let errorState = null;
   try {
-    project = await api(`/api/projects/${tool.dir}/${projectId}`);
+    await store.load();
   } catch (e) {
     if (e.status === 410) errorState = "in_trash";
     else if (e.status === 404) errorState = "not_found";
     else errorState = "error";
   }
 
+  const project = store.getState();
   document.title = `${project ? project.name : "Редактор"} — ${tool.title} — Creativework`;
 
   const crumbs = [
@@ -63,14 +70,72 @@ export async function initEditorPage() {
     return;
   }
 
-  const stub = el("div", { class: "stub" });
-  stub.innerHTML = `
-    <h1>${project.name}</h1>
-    <p>Инструмент: ${tool.title}</p>
-    <p>Редактор появится на этапе 3.</p>
-    <p style="margin-top:16px;">
-      <a href="/${tool.dir}/" class="btn">← К списку проектов</a>
-    </p>
-  `;
-  content.appendChild(stub);
+  const autosaver = createAutosaver(store);
+  const indicator = createSaveIndicator(store);
+
+  const wrap = el("div", { class: "editor-stub" });
+
+  const toolbar = el("div", { class: "editor-stub-toolbar" });
+  const titleEl = el("h1", { class: "editor-stub-title", text: project.name });
+  toolbar.appendChild(titleEl);
+  toolbar.appendChild(indicator.el);
+
+  const actions = el("div", { class: "editor-stub-actions" });
+  actions.appendChild(el("button", {
+    type: "button",
+    class: "btn",
+    text: "Бэкапы",
+    onClick: () => openBackupsModal(store),
+  }));
+  actions.appendChild(el("button", {
+    type: "button",
+    class: "btn",
+    text: "Сохранить",
+    onClick: async () => {
+      try {
+        await store.save({ force: true });
+        toastSuccess("Сохранено");
+      } catch (e) {
+        toastError("Ошибка: " + e.message);
+      }
+    },
+  }));
+  toolbar.appendChild(actions);
+  wrap.appendChild(toolbar);
+
+  const form = el("div", { class: "card editor-stub-form" });
+  const nameInput = el("input", {
+    type: "text",
+    class: "input",
+    value: project.name,
+  });
+  nameInput.addEventListener("input", () => {
+    const v = nameInput.value;
+    store.setState({ name: v });
+    titleEl.textContent = v || "Новый проект";
+  });
+  form.appendChild(el("label", { class: "form-field" }, [
+    el("span", { class: "form-label", text: "Название проекта" }),
+    nameInput,
+  ]));
+  wrap.appendChild(form);
+
+  const note = el("p", { class: "text-muted", style: { marginTop: "16px" } });
+  note.textContent =
+    "Это заглушка редактора. Реальный редактор появится на этапе 3. Пока здесь можно проверить автосохранение: измените название, подождите ~1.5 сек — индикатор покажет «Сохранение…» → «Сохранено». Бэкапы создаются при каждом изменении содержимого (с учётом лимитов).";
+  wrap.appendChild(note);
+
+  content.appendChild(wrap);
+
+  registerHotkey("ctrl+s", async (e) => {
+    e.preventDefault();
+    try {
+      await store.save({ force: true });
+      toastSuccess("Сохранено");
+    } catch (err) {
+      toastError("Ошибка: " + err.message);
+    }
+  }, { description: "Сохранить проект" });
+
+  void autosaver;
 }
