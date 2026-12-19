@@ -84,3 +84,8 @@
 .text-muted {
   color: var(--text-muted);
 }
+
+.btn:hover,
+.btn-primary:hover {
+  text-decoration: none;
+}

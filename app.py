@@ -213,6 +213,14 @@ def create_app():
             return _json_error("duplicate_failed", str(e), 500)
         return jsonify(created), 201
 
+    # ---- Editor page (stub for stage 2) ----
+
+    @app.route("/<tool>/<project_id>/", methods=["GET"])
+    def editor_page(tool, project_id):
+        if tool not in VALID_TOOLS:
+            abort(404)
+        return send_from_directory(str(ROOT / "Core"), "editor.html")
+
     # ---- Static catch-all ----
 
     @app.route("/<path:subpath>")
