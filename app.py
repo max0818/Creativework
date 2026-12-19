@@ -18,6 +18,7 @@ import json
 from flask import Response, stream_with_context
 from Core.py import jobs as jobs_mod
 from Core.py import render as render_mod
+from pathlib import Path
 
 APP_VERSION = "0.1.0"
 VALID_TOOLS = projects_mod.VALID_TOOLS
