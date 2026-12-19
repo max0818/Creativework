@@ -1,4 +1,8 @@
 import { TOOLS, APP_VERSION } from "/Core/js/config.js";
+import { api } from "/Core/js/api.js";
+import { formatSize } from "/Core/js/utils.js";
+import { mountFfmpegBanner, mountFfmpegBannerReactive } from "/Core/js/ffmpeg-banner.js";
+import { getFfmpegStatus } from "/Core/js/ffmpeg.js";
 
 function iconSvg(name) {
   const map = {
@@ -18,6 +22,11 @@ function iconSvg(name) {
 
 export function initHub(content) {
   if (!content) return;
+
+  // Banner container (reactively populated)
+  const bannerSlot = document.createElement("div");
+  content.appendChild(bannerSlot);
+  mountFfmpegBannerReactive(bannerSlot);
 
   const toolsTitle = document.createElement("h2");
   toolsTitle.className = "hub-section-title";
@@ -46,18 +55,44 @@ export function initHub(content) {
 
   const recentEmpty = document.createElement("div");
   recentEmpty.className = "hub-recent-empty";
-  recentEmpty.textContent =
-    "Пока нет проектов. Выберите инструмент, чтобы начать.";
+  recentEmpty.textContent = "Пока нет проектов. Выберите инструмент, чтобы начать.";
   content.appendChild(recentEmpty);
 
   const footer = document.createElement("footer");
   footer.className = "hub-footer";
-  footer.innerHTML = `
-    <span>v${APP_VERSION}</span>
-    <span>Projects: 0</span>
-    <span>Temp: 0 МБ</span>
-    <span>Trash: 0</span>
-    <span>ffmpeg: —</span>
-  `;
   content.appendChild(footer);
+
+  async function renderFooter() {
+    let temp = { sizeBytes: 0 };
+    let trash = { count: 0, sizeBytes: 0 };
+    try {
+      [temp, trash] = await Promise.all([
+        api("/api/temp/summary"),
+        api("/api/trash/summary"),
+      ]);
+    } catch (_) {}
+
+    const ff = getFfmpegStatus();
+    let ffText = "ffmpeg: —";
+    let ffClass = "";
+    if (ff) {
+      if (ff.ok) {
+        ffText = `ffmpeg: OK (${ff.version})`;
+        ffClass = "hub-footer-ok";
+      } else {
+        ffText = "ffmpeg: не найден";
+        ffClass = "hub-footer-error";
+      }
+    }
+
+    footer.innerHTML = `
+      <span>v${APP_VERSION}</span>
+      <span>Temp: ${formatSize(temp.sizeBytes)}</span>
+      <span>Trash: ${trash.count} (${formatSize(trash.sizeBytes)})</span>
+      <span class="${ffClass}">${ffText}</span>
+    `;
+  }
+
+  renderFooter();
+  window.addEventListener("cw:ffmpeg-status", renderFooter);
 }

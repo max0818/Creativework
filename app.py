@@ -9,6 +9,11 @@ from Core.py.log import setup_logger
 from Core.py.paths import ROOT, ensure_dirs
 from Core.py import backups as backups_mod
 
+import threading
+import time
+from Core.py import ffmpeg as ffmpeg_mod
+from Core.py import temp as temp_mod
+
 APP_VERSION = "0.1.0"
 VALID_TOOLS = projects_mod.VALID_TOOLS
 
@@ -300,6 +305,51 @@ def create_app():
             abort(404)
         return send_from_directory(str(ROOT / "Core"), "editor.html")
 
+    # ---- Temp ----
+
+    @app.route("/api/temp/summary")
+    def api_temp_summary():
+        return jsonify(temp_mod.summary())
+
+    @app.route("/api/temp/clean", methods=["POST"])
+    def api_temp_clean():
+        body = request.get_json(silent=True) or {}
+        if not isinstance(body, dict):
+            return _json_error("invalid_body", "Expected JSON object", 400)
+        tool = body.get("tool")
+        if tool is not None and tool not in VALID_TOOLS:
+            return _json_error("unknown_tool", f"Unknown tool: {tool}", 404)
+        days = body.get("olderThanDays")
+        if days is not None and not isinstance(days, (int, float)):
+            return _json_error("invalid_body", "olderThanDays must be number", 400)
+        if days is None:
+            # default from settings
+            days = settings_mod.load().get("tempAutoCleanDays", 7)
+        result = temp_mod.clean(tool=tool, older_than_days=days)
+        return jsonify(result)
+
+    @app.route("/api/thumbs/<tool>/<path:name>")
+    def api_thumb_serve(tool, name):
+        if tool not in VALID_TOOLS:
+            abort(404)
+        if "/" in name or "\\" in name or ".." in name:
+            abort(404)
+        fpath = temp_mod.thumbs_dir(tool) / name
+        if not fpath.is_file():
+            abort(404)
+        return send_from_directory(str(fpath.parent), fpath.name)
+
+    # ---- ffmpeg ----
+
+    @app.route("/api/ffmpeg/status")
+    def api_ffmpeg_status():
+        force = request.args.get("recheck") == "1"
+        return jsonify(ffmpeg_mod.status(force=force))
+
+    @app.route("/api/ffmpeg/recheck", methods=["POST"])
+    def api_ffmpeg_recheck():
+        return jsonify(ffmpeg_mod.status(force=True))
+
     # ---- Static catch-all ----
 
     @app.route("/<path:subpath>")
@@ -312,6 +362,31 @@ def create_app():
     return app
 
 
+def _start_background_cleaners():
+    def loop():
+        # initial delay 10s (wait for app to settle)
+        time.sleep(10)
+        while True:
+            try:
+                s = settings_mod.load()
+                td = int(s.get("tempAutoCleanDays", 7) or 0)
+                if td > 0:
+                    temp_mod.clean(older_than_days=td)
+                tr = int(s.get("trashAutoCleanDays", 30) or 0)
+                if tr > 0:
+                    projects_mod.auto_clean_trash(tr)
+            except Exception:
+                logger.exception("background clean failed")
+            time.sleep(24 * 3600)
+
+    t = threading.Thread(target=loop, daemon=True, name="cw-background-cleaner")
+    t.start()
+    return t
+
+
 if __name__ == "__main__":
     app = create_app()
+    # initial ffmpeg status check
+    ffmpeg_mod.status(force=True)
+    _start_background_cleaners()
     app.run(host="127.0.0.1", port=5000, threaded=True, debug=False)

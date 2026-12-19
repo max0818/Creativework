@@ -371,3 +371,37 @@ def set_backups_settings(tool: str, project_id: str, patch: dict) -> dict:
     current["backupsSettings"] = bs
     storage.write_json_atomic(pdir / "project.json", current)
     return current
+
+def auto_clean_trash(older_than_days: int) -> dict:
+    """Delete trash entries older than N days."""
+    from datetime import datetime, timezone, timedelta
+    removed = 0
+    freed = 0
+    cutoff = datetime.now(timezone.utc) - timedelta(days=older_than_days)
+    for tool in sorted(VALID_TOOLS):
+        trash = _load_trash(tool)
+        if not trash:
+            continue
+        kept = []
+        for e in trash:
+            try:
+                deleted_at = datetime.fromisoformat(e.get("deletedAt", ""))
+                if deleted_at.tzinfo is None:
+                    deleted_at = deleted_at.replace(tzinfo=timezone.utc)
+                if deleted_at < cutoff:
+                    pid = e["projectId"]
+                    pdir = _project_dir(tool, pid)
+                    if pdir.is_dir():
+                        freed += storage.dir_size(pdir)
+                        storage.remove_tree(pdir)
+                        removed += 1
+                    continue
+            except Exception:
+                pass
+            kept.append(e)
+        if len(kept) != len(trash):
+            _save_trash(tool, kept)
+    if removed:
+        logger.info("trash auto-clean: removed=%d freed=%d (older_than=%d days)",
+                    removed, freed, older_than_days)
+    return {"removed": removed, "freedBytes": freed}

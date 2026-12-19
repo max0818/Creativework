@@ -5,6 +5,7 @@ import { openModal, confirmModal, promptModal } from "./modal.js";
 import { toastError, toastSuccess } from "./toast.js";
 import { openContextMenu } from "./context-menu.js";
 import { TOOL_BY_DIR } from "./config.js";
+import { mountFfmpegBannerReactive } from "./ffmpeg-banner.js";
 
 const SORT_OPTIONS = [
   { id: "updated_desc", label: "Недавние", fn: (a, b) => (b.updatedAt || "").localeCompare(a.updatedAt || "") },
@@ -45,6 +46,11 @@ export async function initProjectsPage() {
 
   content.innerHTML = "";
   content.classList.add("projects-page");
+
+  // ffmpeg banner (reactively)
+  const bannerSlot = el("div");
+  content.appendChild(bannerSlot);
+  mountFfmpegBannerReactive(bannerSlot);
 
   // Header
   const header = el("div", { class: "projects-header" });

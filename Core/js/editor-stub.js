@@ -7,6 +7,7 @@ import { createSaveIndicator } from "./save-indicator.js";
 import { registerHotkey } from "./hotkeys.js";
 import { openBackupsModal } from "./backups.js";
 import { toastSuccess, toastError } from "./toast.js";
+import { mountFfmpegBannerReactive } from "./ffmpeg-banner.js";
 
 export async function initEditorPage() {
   const parts = window.location.pathname.split("/").filter(Boolean);
@@ -74,6 +75,10 @@ export async function initEditorPage() {
   const indicator = createSaveIndicator(store);
 
   const wrap = el("div", { class: "editor-stub" });
+
+  const bannerSlot = el("div");
+  wrap.appendChild(bannerSlot);
+  mountFfmpegBannerReactive(bannerSlot);
 
   const toolbar = el("div", { class: "editor-stub-toolbar" });
   const titleEl = el("h1", { class: "editor-stub-title", text: project.name });

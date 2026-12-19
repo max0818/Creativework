@@ -3,7 +3,8 @@ import { initTheme, getTheme, setTheme } from "./theme.js";
 import { renderSidebar } from "./sidebar.js";
 import { renderBreadcrumbs } from "./breadcrumbs.js";
 import { installHotkeys, registerHotkey, openHotkeysModal } from "./hotkeys.js";
-import { openModal } from "./modal.js";
+import { initFfmpeg } from "./ffmpeg.js";
+import { openSettingsModal } from "./settings-modal.js";
 
 export function initShell({ activeId = null, breadcrumbs = [] } = {}) {
   const root = document.getElementById("app");
@@ -40,26 +41,14 @@ export function initShell({ activeId = null, breadcrumbs = [] } = {}) {
     renderBreadcrumbs(crumbs, breadcrumbs);
   }
 
-  // Hotkeys
   installHotkeys();
   registerHotkey("ctrl+shift+?", () => openHotkeysModal(), {
     description: "Показать горячие клавиши",
   });
 
-  // Settings event (stub for now)
-  window.addEventListener("cw:open-settings", () => {
-    openModal({
-      title: "Настройки",
-      content: "Настройки появятся на следующем этапе.",
-      size: "sm",
-      actions: [{ label: "Закрыть", kind: "primary" }],
-    });
-  });
-
-  // Hotkeys button event
+  window.addEventListener("cw:open-settings", () => openSettingsModal());
   window.addEventListener("cw:open-hotkeys", () => openHotkeysModal());
 
-  // Sync theme with backend
   api("/api/settings")
     .then((settings) => {
       if (settings && settings.theme && settings.theme !== getTheme()) {
@@ -67,6 +56,8 @@ export function initShell({ activeId = null, breadcrumbs = [] } = {}) {
       }
     })
     .catch(() => {});
+
+  initFfmpeg();
 
   return { content };
 }
