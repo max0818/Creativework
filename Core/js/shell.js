@@ -15,6 +15,7 @@ export function initShell({ activeId = null, breadcrumbs = [] } = {}) {
   initTheme();
 
   root.innerHTML = "";
+  root.className = "app-shell";
 
   const sidebar = renderSidebar({ activeId });
   const main = document.createElement("div");
