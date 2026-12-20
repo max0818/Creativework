@@ -8,34 +8,48 @@ export function renderProperties(container, { schema, entity, onChange, ctx = {}
     return;
   }
 
+  // Живое состояние панели. Обновляется при каждом изменении,
+  // чтобы замыкания полей видели актуальные значения соседей.
+  let current = {
+    ...entity,
+    params: normalizeParams(entity.params, schema),
+  };
+
+  function emit() {
+    if (onChange) onChange(current);
+  }
+
+  function patch(p) {
+    current = { ...current, ...p };
+    emit();
+  }
+
   const form = el("div", { class: "props-form" });
 
   // --- Общие поля сущности ---
   const common = el("div", { class: "props-section" });
 
-  // Название
   common.appendChild(
     renderText({
       label: "Название",
-      value: entity.name,
-      onChange: (v) => emit({ ...entity, name: v }),
+      value: current.name,
+      onChange: (v) => patch({ name: v }),
     })
   );
 
-  // Видимость и блокировка
   const flagsRow = el("div", { class: "props-flags" });
   flagsRow.appendChild(
     renderCheckbox({
       label: "Видимый",
-      value: entity.visible !== false,
-      onChange: (v) => emit({ ...entity, visible: v }),
+      value: current.visible !== false,
+      onChange: (v) => patch({ visible: v }),
     })
   );
   flagsRow.appendChild(
     renderCheckbox({
       label: "Заблокирован",
-      value: !!entity.locked,
-      onChange: (v) => emit({ ...entity, locked: v }),
+      value: !!current.locked,
+      onChange: (v) => patch({ locked: v }),
     })
   );
   common.appendChild(flagsRow);
@@ -43,23 +57,20 @@ export function renderProperties(container, { schema, entity, onChange, ctx = {}
 
   // --- Поля params ---
   const paramsSection = el("div", { class: "props-section" });
-  const params = normalizeParams(entity.params, schema);
-
   for (const field of schema.fields) {
     paramsSection.appendChild(
-      renderField(field, params[field.key], (newVal) => {
-        const newParams = { ...params, [field.key]: newVal };
-        emit({ ...entity, params: newParams });
+      renderField(field, current.params[field.key], (newVal) => {
+        current = {
+          ...current,
+          params: { ...current.params, [field.key]: newVal },
+        };
+        emit();
       }, ctx)
     );
   }
   form.appendChild(paramsSection);
 
   container.appendChild(form);
-
-  function emit(updated) {
-    if (onChange) onChange(updated);
-  }
 }
 
 function renderField(field, value, setValue, ctx) {
@@ -237,7 +248,6 @@ function renderAssetRef({ field, value, onChange, ctx }) {
   const wrap = el("div", { class: "form-field" });
   wrap.appendChild(labelEl(field.label, field.required));
 
-  // Пока ассеты не подключены — заглушка
   const box = el("div", { class: "assetref-box" });
   if (value) {
     box.appendChild(el("div", { class: "assetref-current", text: `ID: ${value}` }));

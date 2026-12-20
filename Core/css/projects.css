@@ -159,53 +159,6 @@
   font-size: 13px;
 }
 
-/* Context menu */
-.context-menu {
-  position: fixed;
-  background: var(--bg-elevated);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  box-shadow: var(--shadow-strong);
-  padding: 4px;
-  z-index: 900;
-  min-width: 190px;
-  font-size: 13px;
-}
-
-.context-menu-item {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 6px 10px;
-  border-radius: 4px;
-  color: var(--text);
-  cursor: pointer;
-  user-select: none;
-  width: 100%;
-  text-align: left;
-  background: none;
-  border: none;
-  font: inherit;
-}
-
-.context-menu-item:hover {
-  background: var(--bg-inset);
-}
-
-.context-menu-item.danger {
-  color: var(--danger);
-}
-
-.context-menu-item.danger:hover {
-  background: rgba(220, 38, 38, 0.1);
-}
-
-.context-menu-sep {
-  height: 1px;
-  background: var(--border);
-  margin: 4px 2px;
-}
-
 /* Trash modal */
 .trash-list {
   display: flex;

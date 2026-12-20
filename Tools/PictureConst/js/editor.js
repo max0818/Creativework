@@ -191,11 +191,18 @@ export async function initPictureEditor() {
     refresh();
   }
 
-  function updateEntity(updated) {
+  function updateEntity(updated, opts = {}) {
     const entities = getEntities().map((e) =>
       e.id === updated.id ? { ...e, ...updated } : e
     );
-    setEntities(entities);
+    if (opts.fromProps) {
+      // Изменение пришло из панели свойств — обновляем только список,
+      // чтобы не разрушать инпуты и не терять фокус.
+      store.setState({ entities });
+      refreshList();
+    } else {
+      setEntities(entities);
+    }
   }
 
   function deleteEntity(id) {
@@ -255,7 +262,7 @@ export async function initPictureEditor() {
   }
 
   // --- Render ---
-  function refresh() {
+  function refreshList() {
     const entities = getEntities();
     renderEntityList(layersListEl, {
       entities,
@@ -285,8 +292,10 @@ export async function initPictureEditor() {
         return `${p.x ?? 0}, ${p.y ?? 0} · ${p.opacity ?? 100}%`;
       },
     });
+  }
 
-    // Properties for single selected entity
+  function refreshProps() {
+    const entities = getEntities();
     const selectedEntity = selectedIds.size === 1
       ? entities.find((e) => e.id === [...selectedIds][0])
       : null;
@@ -295,7 +304,7 @@ export async function initPictureEditor() {
       renderProperties(propsBody, {
         schema: entitySchema,
         entity: selectedEntity,
-        onChange: (updated) => updateEntity(updated),
+        onChange: (updated) => updateEntity(updated, { fromProps: true }),
       });
     } else if (selectedIds.size > 1) {
       propsBody.innerHTML = "";
@@ -310,6 +319,11 @@ export async function initPictureEditor() {
         text: "Выберите слой",
       }));
     }
+  }
+
+  function refresh() {
+    refreshList();
+    refreshProps();
   }
 
   refresh();

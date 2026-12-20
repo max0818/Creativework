@@ -1,7 +1,8 @@
 .app-shell {
   display: grid;
   grid-template-columns: var(--sidebar-width) 1fr;
-  min-height: 100vh;
+  height: 100vh;
+  overflow: hidden;
 }
 
 .sidebar {
@@ -113,7 +114,8 @@
   min-width: 0;
   display: flex;
   flex-direction: column;
-  min-height: 100vh;
+  height: 100vh;
+  overflow: hidden;
 }
 
 .main-header {
@@ -127,12 +129,15 @@
   top: 0;
   z-index: 10;
   min-height: 52px;
+  flex-shrink: 0;
 }
 
 .main-content {
   padding: 28px;
   flex: 1;
   min-width: 0;
+  overflow-y: auto;
+  min-height: 0;
 }
 
 .breadcrumbs {

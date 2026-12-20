@@ -1,8 +1,20 @@
+.main-content.editor-page {
+  padding: 12px 16px;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 0;
+}
+.main-content.editor-page .banner {
+  margin-bottom: 0;
+}
 .editor-shell {
+  flex: 1;
+  min-height: 0;
   display: grid;
   grid-template-columns: 280px 1fr 320px;
   gap: 16px;
-  min-height: calc(100vh - 52px - 56px);
 }
 .editor-panel {
   background: var(--bg-elevated);
@@ -39,7 +51,7 @@
   align-items: center;
   justify-content: center;
   padding: 20px;
-  min-height: 400px;
+  min-height: 0;
 }
 .editor-canvas-placeholder {
   color: var(--text-muted);
@@ -50,7 +62,7 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  margin-bottom: 12px;
+  margin-bottom: 0;
   flex-wrap: wrap;
 }
 .editor-toolbar .btn-icon {
