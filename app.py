@@ -560,6 +560,9 @@ def create_app():
     def editor_page(tool, project_id):
         if tool not in VALID_TOOLS:
             abort(404)
+        tool_editor = ROOT / "Tools" / tool / "editor.html"
+        if tool_editor.is_file():
+            return send_from_directory(str(tool_editor.parent), "editor.html")
         return send_from_directory(str(ROOT / "Core"), "editor.html")
 
     # ---- Temp ----

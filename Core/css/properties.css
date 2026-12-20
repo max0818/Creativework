@@ -1,0 +1,92 @@
+.props-form {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.props-empty {
+  padding: 24px 12px;
+  text-align: center;
+  color: var(--text-muted);
+  font-size: 12.5px;
+}
+.props-section {
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  border-bottom: 1px solid var(--border);
+}
+.props-section:last-child { border-bottom: none; }
+.props-field { display: flex; flex-direction: column; gap: 4px; }
+.props-flags {
+  display: flex;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+.props-group {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 8px 12px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.props-group legend {
+  font-size: 11.5px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-muted);
+  padding: 0 4px;
+}
+.form-required { color: var(--danger); }
+
+.slider-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.slider-range { flex: 1; accent-color: var(--accent); }
+.slider-number { width: 70px; padding: 4px 6px; font-size: 12px; }
+
+.checkbox-field {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  font-size: 13px;
+}
+.checkbox { accent-color: var(--accent); }
+
+.color-row {
+  display: flex;
+  gap: 6px;
+}
+.color-row input[type="color"] {
+  width: 44px;
+  padding: 2px;
+  height: 34px;
+  cursor: pointer;
+}
+.color-row input[type="text"] { flex: 1; }
+
+.assetref-box {
+  padding: 8px;
+  background: var(--bg-inset);
+  border-radius: var(--radius-sm);
+  border: 1px dashed var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.assetref-current {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  color: var(--text);
+  word-break: break-all;
+}
+.assetref-empty {
+  font-size: 12.5px;
+  color: var(--text-muted);
+  font-style: italic;
+}
