@@ -13,7 +13,7 @@ export function renderEntityList(container, opts) {
   } = opts;
 
   container.innerHTML = "";
-  container.className = "entity-list";
+  container.classList.add("entity-list");
 
   if (!entities.length) {
     container.appendChild(
