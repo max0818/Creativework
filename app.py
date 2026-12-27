@@ -19,6 +19,7 @@ from flask import Response, stream_with_context
 from Core.py import jobs as jobs_mod
 from Core.py import render as render_mod
 from pathlib import Path
+from Core.py import assets as assets_mod
 
 APP_VERSION = "0.1.0"
 VALID_TOOLS = projects_mod.VALID_TOOLS
@@ -609,6 +610,68 @@ def create_app():
     @app.route("/api/ffmpeg/recheck", methods=["POST"])
     def api_ffmpeg_recheck():
         return jsonify(ffmpeg_mod.status(force=True))
+
+    # ---- Assets ----
+
+    @app.route("/api/projects/<tool>/<project_id>/assets", methods=["GET"])
+    def api_assets_list(tool, project_id):
+        err = _check_tool(tool)
+        if err:
+            return err
+        assets = assets_mod.list_assets(tool, project_id)
+        if assets is None:
+            return _json_error("not_found", "Project not found", 404)
+        return jsonify(assets)
+
+    @app.route("/api/projects/<tool>/<project_id>/assets", methods=["POST"])
+    def api_assets_upload(tool, project_id):
+        err = _check_tool(tool)
+        if err:
+            return err
+        if "file" not in request.files:
+            return _json_error("no_file", "Field 'file' is required", 400)
+        f = request.files["file"]
+        if not f or not f.filename:
+            return _json_error("no_file", "Empty filename", 400)
+        try:
+            asset = assets_mod.upload_asset(tool, project_id, f)
+        except FileNotFoundError:
+            return _json_error("not_found", "Project not found", 404)
+        except ValueError as e:
+            return _json_error("invalid_upload", str(e), 400)
+        except Exception as e:
+            logger.exception("upload_asset failed")
+            return _json_error("upload_failed", str(e), 500)
+        return jsonify(asset), 201
+
+    @app.route("/api/projects/<tool>/<project_id>/assets/<asset_id>", methods=["DELETE"])
+    def api_assets_delete(tool, project_id, asset_id):
+        err = _check_tool(tool)
+        if err:
+            return err
+        try:
+            ok = assets_mod.delete_asset(tool, project_id, asset_id)
+        except FileNotFoundError:
+            return _json_error("not_found", "Project not found", 404)
+        if not ok:
+            return _json_error("not_found", "Asset not found", 404)
+        return jsonify({"ok": True})
+
+    @app.route("/api/projects/<tool>/<project_id>/assets/<asset_id>/file")
+    def api_assets_file(tool, project_id, asset_id):
+        err = _check_tool(tool)
+        if err:
+            return err
+        asset = assets_mod.get_asset(tool, project_id, asset_id)
+        if asset is None:
+            return _json_error("not_found", "Asset not found", 404)
+        fpath = assets_mod.asset_path(tool, project_id, asset)
+        if not fpath.is_file():
+            return _json_error("not_found", "Asset file missing", 404)
+        download = request.args.get("download") == "1"
+        if download:
+            return send_file(str(fpath), as_attachment=True, download_name=asset.get("originalName") or fpath.name)
+        return send_from_directory(str(fpath.parent), fpath.name)
 
     # ---- Static catch-all ----
 

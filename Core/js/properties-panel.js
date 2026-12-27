@@ -1,5 +1,6 @@
 import { el } from "./utils.js";
 import { validateField, normalizeParams } from "./entity-schema.js";
+import { openAssetPicker } from "./asset-picker.js";
 
 export function renderProperties(container, { schema, entity, onChange, ctx = {} }) {
   container.innerHTML = "";
@@ -248,13 +249,84 @@ function renderAssetRef({ field, value, onChange, ctx }) {
   const wrap = el("div", { class: "form-field" });
   wrap.appendChild(labelEl(field.label, field.required));
 
-  const box = el("div", { class: "assetref-box" });
-  if (value) {
-    box.appendChild(el("div", { class: "assetref-current", text: `ID: ${value}` }));
-  } else {
-    box.appendChild(el("div", { class: "assetref-empty", text: "Ассет не выбран" }));
+  const assetsStore = ctx && ctx.assetsStore;
+  if (!assetsStore) {
+    const box = el("div", { class: "assetref-box" });
+    box.appendChild(el("div", { class: "assetref-empty", text: "Хранилище ассетов недоступно" }));
+    wrap.appendChild(box);
+    return wrap;
   }
-  box.appendChild(el("div", { class: "form-hint", text: "Загрузка ассетов появится в следующем подшаге." }));
+
+  const box = el("div", { class: "assetref-box" });
+  const preview = el("div", { class: "assetref-preview" });
+  const nameEl = el("div", { class: "assetref-current" });
+  const btnRow = el("div", { class: "assetref-actions" });
+
+  function renderPreview() {
+    preview.innerHTML = "";
+    nameEl.textContent = "";
+    if (!value) {
+      nameEl.textContent = "Ассет не выбран";
+      nameEl.classList.add("assetref-empty");
+      return;
+    }
+    nameEl.classList.remove("assetref-empty");
+    const asset = assetsStore.get(value);
+    if (!asset) {
+      nameEl.textContent = `Ассет не найден (${value.slice(0, 8)}…)`;
+      return;
+    }
+    nameEl.textContent = asset.originalName || asset.fileName;
+    if (asset.group === "image") {
+      preview.appendChild(el("img", { src: assetsStore.fileUrl(value), alt: "" }));
+    } else if (asset.group === "audio") {
+      preview.appendChild(el("div", { class: "assetref-icon", text: "♪" }));
+    } else if (asset.group === "video") {
+      preview.appendChild(el("div", { class: "assetref-icon", text: "▶" }));
+    } else {
+      preview.appendChild(el("div", { class: "assetref-icon", text: "▦" }));
+    }
+  }
+
+  renderPreview();
+  box.appendChild(preview);
+  box.appendChild(nameEl);
+
+  const pickBtn = el("button", {
+    type: "button",
+    class: "btn",
+    text: value ? "Заменить" : "Выбрать",
+    onClick: () => {
+      openAssetPicker({
+        assetsStore,
+        accept: field.accept || "image",
+        currentId: value || null,
+      }).then((picked) => {
+        if (picked === DISMISS) return;
+        onChange(picked); // null = очистить
+        value = picked;
+        pickBtn.textContent = picked ? "Заменить" : "Выбрать";
+        renderPreview();
+      });
+    },
+  });
+  btnRow.appendChild(pickBtn);
+
+  if (value) {
+    btnRow.appendChild(el("button", {
+      type: "button",
+      class: "btn",
+      text: "Очистить",
+      onClick: () => {
+        onChange(null);
+        value = null;
+        pickBtn.textContent = "Выбрать";
+        renderPreview();
+      },
+    }));
+  }
+
+  box.appendChild(btnRow);
   wrap.appendChild(box);
   return wrap;
 }

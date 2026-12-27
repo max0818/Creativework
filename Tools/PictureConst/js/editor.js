@@ -13,6 +13,7 @@ import { renderProperties } from "/Core/js/properties-panel.js";
 import { createEntity, normalizeParams } from "/Core/js/entity-schema.js";
 import { mountFfmpegBannerReactive } from "/Core/js/ffmpeg-banner.js";
 import { entitySchema, settingsSchema } from "./schema.js";
+import { AssetsStore } from "/Core/js/assets-store.js";
 
 const TOOL_DIR = "PictureConst";
 
@@ -26,10 +27,12 @@ export async function initPictureEditor() {
   }
 
   const store = new ProjectStore({ toolDir: TOOL_DIR, projectId });
+  const assetsStore = new AssetsStore({ toolDir: TOOL_DIR, projectId });
 
   let errorState = null;
   try {
     await store.load();
+	try { await assetsStore.load(); } catch (e) { console.warn("assets load failed", e); }
   } catch (e) {
     if (e.status === 410) errorState = "in_trash";
     else if (e.status === 404) errorState = "not_found";
@@ -291,6 +294,17 @@ export async function initPictureEditor() {
         const p = normalizeParams(entity.params, entitySchema);
         return `${p.x ?? 0}, ${p.y ?? 0} · ${p.opacity ?? 100}%`;
       },
+      getItemIcon: (entity) => {
+        const assetId = entity.params && entity.params.assetId;
+        if (assetId && assetsStore.get(assetId)) {
+          const img = document.createElement("img");
+          img.src = assetsStore.fileUrl(assetId);
+          img.alt = "";
+          return img;
+        }
+        if (entity.visible === false) return "◌";
+        return "▦";
+      },
     });
   }
 
@@ -305,6 +319,7 @@ export async function initPictureEditor() {
         schema: entitySchema,
         entity: selectedEntity,
         onChange: (updated) => updateEntity(updated, { fromProps: true }),
+        ctx: { assetsStore },
       });
     } else if (selectedIds.size > 1) {
       propsBody.innerHTML = "";
@@ -320,6 +335,11 @@ export async function initPictureEditor() {
       }));
     }
   }
+
+  assetsStore.subscribe(() => {
+    // Перерисовываем свойства только если выделен один слой
+    if (selectedIds.size === 1) refreshProps();
+  });
 
   function refresh() {
     refreshList();
